@@ -1,0 +1,44 @@
+{
+  "report_time": "2026-11-29T21:38:34.072690+00:00",
+  "chain_id": 8453,
+  "finalized_block": {
+    "height": 63985023,
+    "hash": "0x88348d446bde3bf6e68e474b46acc3061cc509bb3287111eeda509b8d50cc6ac",
+    "timestamp": "2026-11-29T21:23:00+00:00"
+  },
+  "issuer_source": "https://api.coinbase.com/v1/tokenized-stocks",
+  "chain_source": "https://mainnet.base.org",
+  "more_catalogue_records": true,
+  "tokens": [
+    {
+      "address": "0xb200000000000000000000000d3176ee4af1102d",
+      "symbol_reported_by_issuer": "RKTc",
+      "issuer_decimals": 8,
+      "chain_decimals": 8,
+      "decimals_match": true,
+      "issuer_supply_latest": "1630",
+      "chain_supply_at_finalized_block": "1630.00000000",
+      "supply_comparison": "match"
+    },
+    {
+      "address": "0xb20000000000000000000005717baa337022c782",
+      "symbol_reported_by_issuer": "LYFTc",
+      "issuer_decimals": 8,
+      "chain_decimals": 8,
+      "decimals_match": true,
+      "issuer_supply_latest": "1470",
+      "chain_supply_at_finalized_block": "1470.00000000",
+      "supply_comparison": "match"
+    },
+    {
+      "address": "0xb20000000000000000000006f910a0e7bbd3c168",
+      "symbol_reported_by_issuer": "APPc",
+      "issuer_decimals": 8,
+      "chain_decimals": 8,
+      "decimals_match": true,
+      "issuer_supply_latest": "66.01157522",
+      "chain_supply_at_finalized_block": "66.01157522",
+      "supply_comparison": "match"
+    }
+  ]
+}
