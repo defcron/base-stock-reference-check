@@ -16,6 +16,8 @@ BASE_CHAIN_ID = 8453
 MAX_RESPONSE = 2_000_000
 ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 WORD = re.compile(r"0x[0-9a-fA-F]{64}")
+CATALOGUE_PAGE_SIZE = 100
+CATALOGUE_PAGE_LIMIT = 10
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -75,6 +77,7 @@ def compare(token, block):
     decimals = abi_uint(address, "0x313ce567", block)
     chain_supply = normalized_supply(abi_uint(address, "0x18160ddd", block), decimals)
     issuer_supply = request_json(f"{ISSUER}/total-supply/{address}")
+    issuer_observed_at = datetime.now(timezone.utc).isoformat()
     if type(issuer_supply) not in (int, Decimal) or not Decimal(issuer_supply).is_finite() or issuer_supply < 0:
         raise ValueError("Invalid issuer supply")
     supply_status = "match" if chain_supply == Decimal(issuer_supply) else "different_snapshots"
@@ -85,12 +88,47 @@ def compare(token, block):
         "chain_decimals": decimals,
         "decimals_match": api_decimals == decimals,
         "issuer_supply_latest": format(Decimal(issuer_supply), "f"),
+        "issuer_supply_observed_at": issuer_observed_at,
         "chain_supply_at_finalized_block": format(chain_supply, "f"),
         "supply_comparison": supply_status,
     }
 
 
-def check(limit):
+def catalogue_tokens(limit, symbol):
+    if symbol is None:
+        page = request_json(f"{ISSUER}?{urlencode({'page_size': limit})}")
+        return read_tokens(page, limit), bool(page.get("next_page_token"))
+
+    query = {"page_size": CATALOGUE_PAGE_SIZE}
+    seen_cursors = set()
+    matches = []
+    for _ in range(CATALOGUE_PAGE_LIMIT):
+        page = request_json(f"{ISSUER}?{urlencode(query)}")
+        matches.extend(
+            token for token in read_tokens(page, CATALOGUE_PAGE_SIZE)
+            if isinstance(token.get("symbol"), str) and token["symbol"].casefold() == symbol.casefold()
+        )
+        cursor = page.get("next_page_token")
+        if cursor is None:
+            if len(matches) != 1:
+                raise ValueError(f"Expected one catalogue record for {symbol}, found {len(matches)}")
+            return matches, False
+        if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
+            raise ValueError("Invalid or repeated catalogue page token")
+        seen_cursors.add(cursor)
+        query["page_token"] = cursor
+    raise ValueError("Catalogue scan exceeded the configured page limit")
+
+
+def read_tokens(page, page_size):
+    tokens = page["tokens"]
+    if not isinstance(tokens, list) or not 1 <= len(tokens) <= page_size or any(not isinstance(t, dict) for t in tokens):
+        raise ValueError("Unexpected catalogue page")
+    return tokens
+
+
+def check(limit, symbol=None):
+    tokens, more_records = catalogue_tokens(limit, symbol)
     if quantity(rpc("eth_chainId", [])) != BASE_CHAIN_ID:
         raise ValueError("RPC did not identify itself as Base mainnet")
     block = rpc("eth_getBlockByNumber", ["finalized", False])
@@ -98,10 +136,6 @@ def check(limit):
         raise ValueError("Finalized block evidence is incomplete")
     height = quantity(block["number"])
     timestamp = datetime.fromtimestamp(quantity(block["timestamp"]), timezone.utc).isoformat()
-    catalogue = request_json(f"{ISSUER}?{urlencode({'page_size': limit})}")
-    tokens = catalogue["tokens"]
-    if not isinstance(tokens, list) or not 1 <= len(tokens) <= limit or any(not isinstance(t, dict) for t in tokens):
-        raise ValueError("Unexpected catalogue page")
     comparisons = [compare(token, block["number"]) for token in tokens]
     reconfirmed = rpc("eth_getBlockByNumber", [block["number"], False])
     if not isinstance(reconfirmed, dict) or reconfirmed.get("hash") != block["hash"]:
@@ -112,17 +146,19 @@ def check(limit):
         "finalized_block": {"height": height, "hash": block["hash"], "timestamp": timestamp},
         "issuer_source": ISSUER,
         "chain_source": RPC,
-        "more_catalogue_records": bool(catalogue.get("next_page_token")),
+        "more_catalogue_records": more_records,
         "tokens": comparisons,
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, choices=range(1, 7), default=3)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--limit", type=int, choices=range(1, 7), default=3)
+    selection.add_argument("--symbol", help="Exact token ticker, including its suffix (for example, TSLAc)")
     args = parser.parse_args()
     try:
-        report = check(args.limit)
+        report = check(args.limit, args.symbol)
     except (URLError, OSError, ValueError, KeyError, TypeError, OverflowError) as error:
         print(json.dumps({"status": "unverified", "reason": str(error)}))
         return 2
